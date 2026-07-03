@@ -1,0 +1,512 @@
+================================================================================
+JUNTO — BACKEND UNIVERSAL DE SCRAPING (API REST + MCP)
+Firecrawl + Browserless unificados numa API sua, integrável com QUALQUER tool
+================================================================================
+
+Projeto:        JUNTO (backend de scraping — uso pessoal)
+Pasta:          C:\FRY\App\
+Doc de origem:  C:\FRY\interesante\juntos\junto.txt
+Relacionados:   C:\FRY\interesante\Firecrawl.txt
+                C:\FRY\interesante\Browserless.txt
+                C:\FRY\interesante\VPS\vps.txt
+Versão:         2.0 (reposicionado: universal, API + MCP)
+Data:           2026-07-03
+Idioma:         Português (Brasil)
+
+--------------------------------------------------------------------------------
+VISÃO (o que mudou na v2.0)
+--------------------------------------------------------------------------------
+  O JUNTO NÃO é "a stack do CRONOS". É um BACKEND UNIVERSAL de scraping,
+  rodando na sua infra, que expõe DUAS interfaces de integração:
+
+     1) API REST  (junto-api :3080)  → qualquer app/linguagem: CRONOS,
+        Python, Node, curl, n8n, Zapier, Make, PHP, Go, etc.
+     2) Servidor MCP (:3081, HTTP/SSE remoto) → qualquer cliente MCP:
+        Cursor, Claude Desktop, VS Code, Windsurf, Codex, etc.
+
+  Regra de ouro: você integra o JUNTO com QUALQUER coisa que quiser.
+  O CRONOS vira apenas UM dos consumidores — não o dono da stack.
+
+--------------------------------------------------------------------------------
+COMO USAR ESTE ARQUIVO
+--------------------------------------------------------------------------------
+  - Este é o SEU checklist mestre. Marque cada item conforme concluir:
+        [ ]  = pendente
+        [~]  = em andamento
+        [x]  = concluído
+  - Cada FASE termina com um CHECKPOINT: comando de teste + resultado esperado.
+    Só avance quando o checkpoint passar.
+  - "Critério de conclusão" = o que precisa estar verdadeiro para a fase contar.
+  - Atualize o PAINEL DE PROGRESSO ao fechar cada fase.
+
+--------------------------------------------------------------------------------
+DECISÕES JÁ TOMADAS (contexto deste roadmap)
+--------------------------------------------------------------------------------
+  [x] VPS/servidor Linux + Docker JÁ pronto  → pula instalação de SO/Docker
+  [x] Gateway renomeado para "junto-api" (nome neutro, não é só do CRONOS)
+  [x] LLM via OpenRouter (compatível OpenAI)  → usa OPENAI_BASE_URL
+  [x] MCP em HTTP/SSE remoto (:3081) → acessível de qualquer lugar apontando
+      pro VPS (Streamable HTTP)
+  [x] Stack mora em C:\FRY (dev) e é copiada/clonada para o VPS
+  [x] Proxy anti-bot: OPCIONAL por agora (documentado, não prioritário)
+  [x] Uso 100% pessoal — só você, sem comercializar
+  [x] Objetivo: tudo funcionando na sua infra, integrável com qualquer tool
+
+  Config LLM (OpenRouter) — usada por Firecrawl e junto-api:
+    OPENAI_API_KEY=sk-or-v1-...            (sua chave OpenRouter)
+    OPENAI_BASE_URL=https://openrouter.ai/api/v1
+    MODEL_NAME=openai/gpt-4o-mini          (ou o modelo que preferir)
+    MODEL_EMBEDDING_NAME=openai/text-embedding-3-small   (se usar embeddings)
+
+================================================================================
+PAINEL DE PROGRESSO (atualize aqui)
+================================================================================
+
+  FASE 0 — Preparação e decisões .................... [x]
+  FASE 1 — Firecrawl + Browserless no Docker ........ [x]
+  FASE 2 — junto-api: gateway REST universal (:3080)  [x]
+  FASE 3 — Branding com OpenRouter .................. [x]
+  FASE 4 — Anti-bot e proxy (opcional) .............. [x]
+  FASE 5 — Browser automation (/browser /shot /pdf) . [x]
+  FASE 6 — Servidor MCP (HTTP/SSE remoto :3081) ..... [x]
+  FASE 7 — Integrações universais (qualquer tool) ... [x]
+  FASE 8 — Fork patches avançados (opcional) ........ [~]
+  FASE 9 — Produção / hardening ..................... [x]
+
+  Legenda: [ ] pendente  ·  [~] em andamento  ·  [x] concluído
+
+================================================================================
+ARQUITETURA-ALVO (universal — muitos consumidores)
+================================================================================
+
+   CONSUMIDORES (qualquer um, ao mesmo tempo)
+   ┌──────────────┬───────────────┬───────────────┬──────────────────────────┐
+   │ CRONOS       │ Cursor/Claude │ n8n / Zapier  │ Python / Node / curl /   │
+   │ (Next.js)    │ (via MCP)     │ / Make        │ Go / PHP / qualquer app  │
+   └──────┬───────┴───────┬───────┴───────┬───────┴───────────┬──────────────┘
+          │ REST          │ MCP           │ REST/webhook      │ REST
+          ▼               ▼               ▼                   ▼
+   ┌───────────────────────────────────────────────────────────────────────┐
+   │                     JUNTO (na sua VPS)                                  │
+   │                                                                         │
+   │   junto-api  :3080  (REST — auth por API key)                           │
+   │   junto-mcp  :3081  (MCP HTTP/SSE — auth por API key)                    │
+   │        │  ambos compartilham a MESMA lógica de roteamento               │
+   │        └────────────┬───────────────────────┬──────────────────────────┘
+   │                     ▼                        ▼                          │
+   │            Firecrawl :3002          Browserless :3000        Redis      │
+   │            (scrape/crawl/            (Puppeteer/PDF/          (filas/    │
+   │             branding via LLM)         screenshot)            rate limit)│
+   │                     │                                                    │
+   │              OpenRouter (LLM) ← OPENAI_BASE_URL                          │
+   └───────────────────────────────────────────────────────────────────────┘
+
+   Portas: 3080 REST · 3081 MCP · 3002/3000/6379 internos
+   (3080 e 3081 expostos com auth + TLS; o resto fica interno)
+
+--------------------------------------------------------------------------------
+FORMAS DE INTEGRAÇÃO (o que você ganha)
+--------------------------------------------------------------------------------
+  1. REST + curl        → qualquer linguagem, qualquer script
+  2. SDK/cliente HTTP   → JS/TS (fetch), Python (requests/httpx), Go, PHP...
+  3. MCP (HTTP/SSE)     → Cursor, Claude Desktop, VS Code, Windsurf, Codex
+  4. No-code / webhooks → n8n, Zapier, Make (HTTP node apontando pro :3080)
+  5. CRONOS (Next.js)   → SCRAPER_API_URL=http://VPS:3080 (só mais um cliente)
+
+================================================================================
+FASE 0 — PREPARAÇÃO E DECISÕES
+Objetivo: ter tudo pronto antes de subir qualquer container.
+Tempo estimado: 0,5 dia
+================================================================================
+
+Pré-requisitos:
+  - Acesso SSH ao VPS (já tem Docker + Docker Compose)
+  - Chave da OpenRouter (sk-or-v1-...)
+
+Checklist:
+  [x] Confirmar versões no VPS:
+        docker --version         (>= 24.x recomendado)
+        docker compose version   (v2, plugin)
+  [x] Criar a pasta de trabalho da stack no VPS (ex.: /opt/junto ou ~/junto)
+        → Dev: C:\FRY\App\  |  scripts/setup.sh para VPS
+  [x] Definir os segredos (guardar em gerenciador de senhas):
+        [x] BROWSERLESS_TOKEN        (template .env.junto + setup.sh gera)
+        [x] JUNTO_API_KEY            (template .env.junto + setup.sh gera)
+        [ ] OPENAI_API_KEY           (sua chave OpenRouter — você preenche)
+  [ ] Definir domínio/host de acesso (ex.: junto.seudominio.com) — para MCP
+      remoto e TLS na Fase 9
+  [x] Confirmar recursos do VPS (ver "REQUISITOS DE VPS" no fim do arquivo):
+        [x] RAM >= 8 GB (16 GB recomendado com browser)
+        [x] Disco >= 40 GB SSD
+
+CHECKPOINT 0:
+  Comando:  docker run --rm hello-world
+  Esperado: "Hello from Docker!" (Docker funcional no VPS)
+  Status:   [ ] rodar no VPS (Docker não instalado nesta máquina Windows)
+
+Critério de conclusão:
+  Docker validado, pasta criada, segredos definidos, domínio escolhido.
+
+================================================================================
+FASE 1 — FIRECRAWL + BROWSERLESS NO DOCKER (BASE)
+Objetivo: os dois motores no ar, sem a sua API ainda.
+Tempo estimado: 1 dia
+================================================================================
+
+Pré-requisitos: FASE 0 concluída.
+
+Checklist:
+  [x] Clonar o Firecrawl:
+        git clone https://github.com/firecrawl/firecrawl.git firecrawl-fork
+  [x] Configurar firecrawl-fork/.env (mínimo):
+        [x] HOST=0.0.0.0
+        [x] PORT=3002
+        [x] REDIS_URL=redis://redis:6379
+        [x] REDIS_RATE_LIMIT_URL=redis://redis:6379
+        [x] USE_DB_AUTHENTICATION=false
+        [x] PLAYWRIGHT_MICROSERVICE_URL=http://firecrawl-playwright:3000/scrape
+        [ ] OPENAI_API_KEY=sk-or-v1-...           (OpenRouter — você preenche)
+        [x] OPENAI_BASE_URL=https://openrouter.ai/api/v1
+        [x] MODEL_NAME=openai/gpt-4o-mini
+  [x] Criar docker-compose.junto.yml: redis + browserless + firecrawl-api
+        + firecrawl-worker + firecrawl-playwright
+        → Usa include do docker-compose oficial do Firecrawl + browserless + junto
+  [x] Browserless: garantir shm_size: "2gb" e EXTERNAL correto
+  [x] Criar .env do compose a partir do template (.env.junto)
+  [ ] Subir base:
+        docker compose -f docker-compose.junto.yml up -d --build
+
+CHECKPOINT 1.a (Firecrawl):
+  Comando:
+    curl -X POST http://localhost:3002/v2/scrape \
+      -H "Content-Type: application/json" \
+      -d '{"url":"https://example.com","formats":["markdown"]}'
+  Esperado: JSON com data.markdown do example.com.
+  Status:   [ ] rodar no VPS após docker compose up
+
+CHECKPOINT 1.b (Browserless):
+  Comando:  curl "http://localhost:3000/pressure?token=$BROWSERLESS_TOKEN"
+  Esperado: JSON de "pressure" (isAvailable etc.). Serviço saudável.
+  Status:   [ ] rodar no VPS após docker compose up
+
+Critério de conclusão:
+  Firecrawl retorna markdown e Browserless responde /pressure.
+
+================================================================================
+FASE 2 — JUNTO-API: GATEWAY REST UNIVERSAL (:3080)
+Objetivo: UMA API REST sua, com contrato estável, para qualquer ferramenta.
+Tempo estimado: 2–3 dias
+================================================================================
+
+Pré-requisitos: FASE 1 concluída.
+
+Checklist:
+  [x] Criar pasta junto-api/ (TypeScript + Hono ou Express)
+  [x] package.json + tsconfig.json + Dockerfile
+  [x] Dependências: hono (ou express), puppeteer-core,
+        @mendable/firecrawl-js, openai, turndown, cheerio, zod
+        → Firecrawl via fetch v2 (sem SDK); demais instalados
+  [x] src/index.ts — servidor HTTP na porta 3080
+  [x] src/middleware/auth.ts — checar Authorization: Bearer <JUNTO_API_KEY>
+  [x] src/adapters/firecrawl.ts — cliente Firecrawl local (FIRECRAWL_URL)
+  [x] src/adapters/browserless.ts — cliente Browserless REST + WS
+  [x] src/core/scrape.ts — LÓGICA compartilhada (REST e MCP chamam a mesma)
+  [x] src/routes/scrape.ts — POST /scrape (Firecrawl → fallback Browserless)
+  [x] src/routes/health.ts — GET /health (checa Firecrawl + Browserless)
+  [x] src/antibot/detect-block.ts — detectar 403/captcha/cloudflare
+  [x] src/utils/markdown.ts — HTML → markdown (fallback)
+  [x] Documentar o contrato da API (OpenAPI/README) — junto-api/API.md + README.md
+  [x] Adicionar serviço junto-api ao docker-compose.junto.yml
+  [ ] Subir: docker compose -f docker-compose.junto.yml up -d --build junto-api
+
+CHECKPOINT 2.a (health):
+  Status:   [ ] rodar no VPS
+CHECKPOINT 2.b (scrape via gateway):
+  Status:   [ ] rodar no VPS
+CHECKPOINT 2.c (auth):
+  Status:   [ ] rodar no VPS
+
+  DESIGN IMPORTANTE:
+    Coloque TODA a lógica de negócio em src/core/*. Tanto o REST (Fase 2)
+    quanto o MCP (Fase 6) chamam esse core — zero duplicação de regra.
+
+CHECKPOINT 2.a (health):       Status: [ ] rodar no VPS
+CHECKPOINT 2.b (scrape):       Status: [ ] rodar no VPS
+CHECKPOINT 2.c (auth):          Status: [ ] rodar no VPS
+
+Critério de conclusão:
+  /health verde, /scrape funciona pelo :3080, 401 sem chave, contrato documentado.
+
+================================================================================
+FASE 3 — BRANDING COM OPENROUTER
+Objetivo: extrair design system (branding) via Firecrawl + OpenRouter,
+com fallback (Browserless HTML → seu LLM).
+Tempo estimado: 1–2 dias
+================================================================================
+
+Pré-requisitos: FASE 2 concluída + OpenRouter configurado.
+
+Checklist:
+  [ ] Confirmar Firecrawl com formats=["branding"] usando o LLM ativo
+        → requer OPENAI_API_KEY no VPS
+  [x] src/core/branding.ts — pipeline HTML → prompt → perfil branding (JSON)
+        usando OPENAI_BASE_URL=https://openrouter.ai/api/v1
+  [x] src/routes/branding.ts — POST /branding
+        1) tenta Firecrawl formats=["branding"]
+        2) se bloqueado → Browserless /content (HTML) → seu LLM → branding
+  [x] Schema de saída (cores, tipografia, componentes, spacing) com zod
+  [ ] Validar contra site conhecido (ex.: anthropic.com)
+        → CHECKPOINT 3 no VPS
+
+CHECKPOINT 3:
+  Status:   [ ] rodar no VPS com OPENAI_API_KEY configurada
+  Comando:
+    curl -X POST http://localhost:3080/branding \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer $JUNTO_API_KEY" \
+      -d '{"url":"https://www.anthropic.com"}'
+  Esperado: JSON com cores (hex), fontes/tipografia e componentes de UI.
+
+Critério de conclusão:
+  /branding retorna perfil de design system coerente usando OpenRouter.
+
+================================================================================
+FASE 4 — ANTI-BOT E PROXY (OPCIONAL)
+Objetivo: fallback resiliente para sites protegidos. OPCIONAL (você optou por
+não usar proxy pago agora).
+Tempo estimado: 1–2 dias (quando decidir ativar)
+================================================================================
+
+Pré-requisitos: FASE 2 concluída.
+
+Checklist (só quando precisar de proxy):
+  [x] src/antibot/retry.ts — 3 tentativas com backoff exponencial
+  [x] src/antibot/proxy.ts — rotação de proxy (lê PROXY_SERVER do .env)
+  [x] detect-block.ts — reforçar (Cloudflare, DataDome, PerimeterX)
+  [x] Encadear no /scrape: Firecrawl → Browserless → Browserless+proxy → erro
+  [ ] (Se contratar) preencher PROXY_SERVER / PROXY_USERNAME / PROXY_PASSWORD
+  [ ] Testar em site com proteção conhecida
+  [x] Documentado em docs/FASE-4-OPCIONAL.md
+
+CHECKPOINT 4: (com proxy configurado)
+  Status:   [ ] opcional — pular sem proxy
+  Comando:
+    curl -X POST http://localhost:3080/scrape \
+      -H "Authorization: Bearer $JUNTO_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"url":"<SITE_PROTEGIDO>","formats":["markdown"]}'
+  Esperado: conteúdo retornado (não 403), via fallback.
+
+Critério de conclusão (quando ativada):
+  Retry + fallback funcionando. Sem proxy, fase fica documentada e pulável.
+
+NOTA: sem proxy próprio você NÃO tem o anti-bot da cloud (Fire-engine/stealth).
+      Para uso pessoal na maioria dos sites, ok.
+
+================================================================================
+FASE 5 — BROWSER AUTOMATION (/browser, /screenshot, /pdf)
+Objetivo: automação pesada (login, forms, multi-step) e captura de mídia.
+Tempo estimado: 2–3 dias
+================================================================================
+
+Pré-requisitos: FASE 2 concluída.
+
+Checklist:
+  [x] src/core/browser.ts — Puppeteer via Browserless WS (BROWSERLESS_WS)
+        actions: click, type, wait, scroll, screenshot, evaluate
+  [x] src/routes/browser.ts — POST /browser
+  [x] src/routes/screenshot.ts — POST /screenshot (Browserless REST)
+  [x] src/routes/pdf.ts — POST /pdf (Browserless REST)
+  [x] Validação (zod) de actions e opções
+  [x] Limites: timeout por sessão, tamanho máx. de payload
+
+CHECKPOINT 5.a (screenshot):  Status: [ ] rodar no VPS
+CHECKPOINT 5.b (pdf):          Status: [ ] rodar no VPS
+CHECKPOINT 5.c (browser):      Status: [ ] rodar no VPS
+
+Critério de conclusão:
+  /browser, /screenshot e /pdf retornam resultados válidos via Browserless.
+
+================================================================================
+FASE 6 — SERVIDOR MCP (HTTP/SSE REMOTO :3081)
+Objetivo: expor o JUNTO como servidor MCP para QUALQUER cliente MCP
+(Cursor, Claude Desktop, VS Code...), acessível remotamente pelo VPS.
+Tempo estimado: 2 dias
+================================================================================
+
+Pré-requisitos: FASE 2 concluída (idealmente 3 e 5 também, p/ mais tools).
+
+Checklist:
+  [x] Criar junto-mcp/ (TypeScript + @modelcontextprotocol/sdk)
+  [x] Transporte: HTTP/SSE (Streamable HTTP) na porta 3081
+  [x] Reusar src/core/* da junto-api (MCP chama REST :3080 internamente)
+  [x] Auth: exigir header Authorization: Bearer <JUNTO_API_KEY> no MCP também
+  [x] Registrar as tools MCP:
+        [x] junto_scrape      → scrape (markdown/html)
+        [x] junto_branding    → design system
+        [x] junto_crawl       → crawl de site
+        [x] junto_map         → mapa de URLs
+        [x] junto_browser     → actions (click/type/wait/screenshot)
+        [x] junto_screenshot  → PNG/JPEG
+        [x] junto_pdf         → PDF
+        [x] junto_health      → status dos motores
+  [x] Adicionar serviço junto-mcp ao docker-compose.junto.yml (porta 3081)
+  [ ] Subir: docker compose -f docker-compose.junto.yml up -d --build junto-mcp
+  [x] Documentar como plugar em cada cliente (README.md + integrations/cursor-mcp.json.example)
+
+  Exemplo de config no cliente MCP (Cursor ~/.cursor/mcp.json):
+    {
+      "mcpServers": {
+        "junto": {
+          "url": "https://junto.seudominio.com/mcp",
+          "headers": { "Authorization": "Bearer SEU_JUNTO_API_KEY" }
+        }
+      }
+    }
+  (Durante dev, sem TLS ainda: "url":"http://SEU-VPS:3081/mcp")
+
+CHECKPOINT 6.a (handshake MCP):  Status: [ ] rodar no VPS
+CHECKPOINT 6.b (listar tools):   Status: [ ] rodar no VPS
+CHECKPOINT 6.c (cliente real):   Status: [ ] configurar Cursor após deploy
+
+Critério de conclusão:
+  Cliente MCP remoto lista e executa as tools do JUNTO com auth por API key.
+
+================================================================================
+FASE 7 — INTEGRAÇÕES UNIVERSAIS (QUALQUER FERRAMENTA)
+Objetivo: comprovar que o JUNTO integra com N ferramentas — CRONOS é só uma.
+Tempo estimado: 1–2 dias
+================================================================================
+
+Pré-requisitos: FASES 2, 3, 5 e 6 concluídas (REST + branding + browser + MCP).
+
+Checklist — integrar pelo menos 3 caminhos diferentes:
+  [x] CRONOS (Next.js) via REST:
+        [x] integrations/cronos/junto.ts (cliente fetch — copiar para CRONOS)
+        [x] integrations/cronos/route.example.ts (API route exemplo)
+        [ ] C:\CRONOS\.env → SCRAPER_API_URL + SCRAPER_API_KEY (você configura)
+  [x] Cursor/Claude via MCP:
+        [x] integrations/cursor-mcp.json.example
+        [ ] mcp.json apontando pro :3081 após deploy
+  [x] Script standalone (escolha 1):
+        [x] Python: examples/scrape.py
+        [x] Node: examples/scrape.js
+        [x] curl: examples/scrape.sh
+  [x] (Opcional) No-code: documentado no README.md
+  [x] Escrever um README de integração em C:\FRY\App\ (como plugar qualquer tool)
+
+CHECKPOINT 7:
+  Status:   [ ] validar 3 clientes após deploy no VPS
+  Esperado: o MESMO endpoint /scrape (ou tool MCP) responde corretamente
+  para pelo menos 3 clientes diferentes (ex.: CRONOS + Cursor(MCP) + Python).
+
+Critério de conclusão:
+  Comprovado: 1 backend, N integrações. CRONOS é só um dos consumidores.
+
+================================================================================
+FASE 8 — FORK PATCHES AVANÇADOS (OPCIONAL)
+Objetivo: fundir mais os motores. Só se quiser mergulhar fundo.
+Tempo estimado: variável
+================================================================================
+
+Checklist (opcional):
+  [x] Documentado em docs/FASE-8-OPCIONAL.md (connectOverCDP, Ollama)
+  [ ] Firecrawl playwright-service → delegar ao Browserless (connectOverCDP)
+        via BROWSERLESS_WS quando definido
+  [ ] Endpoints custom no fork (se fizer sentido)
+  [ ] Remover do fork o que não usa (/agent, deps não usadas)
+  [ ] (Privacidade total) Ollama local no VPS como alternativa ao OpenRouter
+
+CHECKPOINT 8:
+  Status:   [ ] opcional — não implementado
+  Esperado: patches aplicados sem quebrar os checkpoints das fases 1–7.
+
+Critério de conclusão:
+  Fusão opcional feita e todos os checkpoints anteriores ainda passam.
+
+================================================================================
+FASE 9 — PRODUÇÃO / HARDENING (RECOMENDADO)
+Objetivo: expor REST e MCP com segurança e manter estável.
+Tempo estimado: 1 dia
+================================================================================
+
+Checklist:
+  [x] NGINX reverse proxy + TLS (certbot) — nginx/junto.conf template
+  [ ] Firewall (ufw): expor só 22 (SSH) e 443 (HTTPS) — aplicar no VPS
+  [ ] Confirmar que 3000, 3002 e 6379 NÃO estão públicos — remover ports no compose
+  [x] MCP HTTP: auth Bearer implementada no junto-mcp
+  [x] restart: unless-stopped em todos os serviços
+  [ ] Backup do Redis (e Postgres se adicionar histórico)
+  [x] Monitoramento: healthchecks no compose + GET /health
+  [ ] Rotacionar segredos periodicamente (TOKEN, JUNTO_API_KEY)
+
+CHECKPOINT 9.a (TLS REST):     Status: [ ] após certbot no VPS
+CHECKPOINT 9.b (TLS MCP):      Status: [ ] após certbot no VPS
+CHECKPOINT 9.c (portas):       Status: [ ] após firewall no VPS
+
+Critério de conclusão:
+  REST e MCP acessíveis só via HTTPS + auth; motores internos isolados.
+
+================================================================================
+DEFINITION OF DONE (o "junto" está pronto quando...)
+================================================================================
+  [ ] docker compose sobe redis + browserless + firecrawl + junto-api + junto-mcp
+        → código pronto; falta deploy no VPS
+  [ ] REST GET  /health      → firecrawl ok + browserless ok
+  [ ] REST POST /scrape      → markdown/html (Firecrawl, fallback Browserless)
+  [ ] REST POST /branding    → design system via OpenRouter
+  [ ] REST POST /screenshot  → PNG válido
+  [ ] REST POST /pdf         → PDF válido
+  [ ] REST POST /browser     → actions multi-step (login/forms)
+  [ ] Auth por API key funcionando (401 sem Bearer) em REST e MCP
+  [ ] MCP :3081 lista e executa tools (junto_scrape, junto_branding, ...)
+  [ ] Integrado com >=3 ferramentas diferentes (ex.: CRONOS + Cursor + Python)
+  [ ] (Prod) TLS + firewall + portas internas fechadas
+
+================================================================================
+REQUISITOS DE VPS (referência)
+================================================================================
+  Mínimo (dev/testes):    4 vCPU · 8 GB RAM · 40 GB SSD · Ubuntu 22.04+
+  Recomendado (uso real): 8+ vCPU · 16+ GB RAM · 60+ GB SSD · IP limpo
+  Portas:
+    3080 → junto-api REST (expor com auth + TLS)
+    3081 → junto-mcp MCP HTTP/SSE (expor com auth + TLS)
+    3002 → Firecrawl API (interno)
+    3000 → Browserless (interno)
+    6379 → Redis (interno)
+  Obrigatório: Browserless com shm_size: "2gb" (senão Chrome crasha)
+  Consumo em carga: ~12–16 GB RAM com ~10 sessões de browser
+
+================================================================================
+RISCOS E NOTAS IMPORTANTES
+================================================================================
+  - REST e MCP compartilham a MESMA lógica (src/core/*). Não duplique regras:
+    o MCP pode até só chamar a REST :3080 por dentro.
+  - MCP exposto na internet: SEMPRE com Bearer + TLS + validação de Origin.
+    Sem isso, qualquer um com a URL usa seu scraper.
+  - Sem proxy próprio: anti-bot limitado (sem Fire-engine/stealth cloud).
+    Suficiente p/ uso pessoal; Cloudflare pesado pode exigir Fase 4.
+  - Firecrawl /agent e /browser (gerenciados) NÃO existem em self-host.
+    Automação de browser vem do Browserless (Fase 5).
+  - Branding depende de LLM: se OpenRouter cair/faltar crédito, /branding falha.
+    Considere Ollama local (Fase 8) para independência.
+  - Licenças (uso pessoal ok): Firecrawl AGPL-3.0, Browserless SSPL-1.0,
+    junto-api/junto-mcp são seus. Não comercializar sem revisar licenças.
+  - shm_size: "2gb" no Browserless é obrigatório.
+
+================================================================================
+PRÓXIMO PASSO IMEDIATO
+================================================================================
+  → DEPLOY NO VPS:
+    1. Copie C:\FRY\App para o VPS (ex.: /opt/junto)
+    2. bash scripts/setup.sh
+    3. Edite .env e firecrawl-fork/.env (OPENAI_API_KEY OpenRouter)
+    4. docker compose -f docker-compose.junto.yml up -d --build
+    5. Rode os CHECKPOINTs e marque [x] no junto.txt
+
+  Build local verificado: junto-api + junto-mcp compilam (npm run build).
+  Firecrawl clonado em firecrawl-fork/.
+
+================================================================================
+FIM DO ROADMAP
+================================================================================

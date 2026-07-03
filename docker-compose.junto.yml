@@ -1,0 +1,79 @@
+# docker-compose.junto.yml
+# Stack JUNTO: Firecrawl (oficial) + Browserless + junto-api + junto-mcp
+#
+# Pré-requisitos:
+#   git clone https://github.com/firecrawl/firecrawl.git firecrawl-fork
+#   cp .env.example .env
+#   cp firecrawl-fork/.env.example firecrawl-fork/.env  (e configure OPENAI_API_KEY)
+#
+# Uso:
+#   docker compose -f docker-compose.junto.yml up -d --build
+
+include:
+  - path: ./firecrawl-fork/docker-compose.yaml
+
+services:
+  browserless:
+    image: ghcr.io/browserless/chromium
+    restart: unless-stopped
+    shm_size: "2gb"
+    ports:
+      - "3000:3000"
+    environment:
+      TOKEN: ${BROWSERLESS_TOKEN}
+      MAX_CONCURRENT_SESSIONS: ${BROWSERLESS_MAX_SESSIONS:-10}
+      PREBOOT_CHROME: "true"
+      KEEP_ALIVE: "true"
+      EXTERNAL: ${EXTERNAL_URL:-http://localhost:3000}
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/pressure?token=${BROWSERLESS_TOKEN}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  junto-api:
+    build:
+      context: ./junto-api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3080:3080"
+    environment:
+      PORT: "3080"
+      JUNTO_API_KEY: ${JUNTO_API_KEY}
+      FIRECRAWL_URL: http://api:3002
+      BROWSERLESS_WS: ws://browserless:3000?token=${BROWSERLESS_TOKEN}
+      BROWSERLESS_HTTP: http://browserless:3000
+      BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://openrouter.ai/api/v1}
+      MODEL_NAME: ${MODEL_NAME:-openai/gpt-4o-mini}
+      PROXY_SERVER: ${PROXY_SERVER:-}
+      PROXY_USERNAME: ${PROXY_USERNAME:-}
+      PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+    networks:
+      - backend
+    depends_on:
+      api:
+        condition: service_started
+      browserless:
+        condition: service_healthy
+
+  junto-mcp:
+    build:
+      context: ./junto-mcp
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3081:3081"
+    environment:
+      PORT: "3081"
+      JUNTO_API_KEY: ${JUNTO_API_KEY}
+      JUNTO_API_URL: http://junto-api:3080
+    networks:
+      - backend
+    depends_on:
+      junto-api:
+        condition: service_started

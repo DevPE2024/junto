@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "junto": {
+      "url": "http://SEU-VPS:3081/mcp",
+      "headers": {
+        "Authorization": "Bearer SEU_JUNTO_API_KEY"
+      }
+    }
+  }
+}
